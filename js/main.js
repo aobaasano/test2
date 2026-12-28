@@ -6,25 +6,26 @@ import { buildWorld, createSky, alleyFrame, alleyX, ALLEY_LENGTH, EYE_HEIGHT } f
 const canvas = document.getElementById("view");
 const overlay = document.getElementById("overlay");
 const loading = document.getElementById("loading");
+const params = new URLSearchParams(location.search);
+const shotMode = params.get("shot");
+let activeShot = shotMode;
 
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: true,
+  antialias: !shotMode,
   powerPreference: "high-performance",
+  preserveDrawingBuffer: !!shotMode,
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(shotMode ? 1 : Math.min(window.devicePixelRatio, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true;
-if (new URLSearchParams(location.search).get("noshadow") === "1") {
-  renderer.shadowMap.enabled = false;
-}
+renderer.shadowMap.enabled = !shotMode;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x6a4a58, 0.0062);
+scene.fog = new THREE.FogExp2(0x6a4e52, 0.00105);
 
 const camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 220);
 camera.position.set(alleyX(1.4), EYE_HEIGHT, 1.4);
@@ -33,13 +34,13 @@ camera.rotation.order = "YXZ";
 const sky = createSky();
 scene.add(sky.mesh);
 
-const hemi = new THREE.HemisphereLight(0x9aadd4, 0x6a4a38, 1.35);
+const hemi = new THREE.HemisphereLight(0x9eb4d8, 0x8a7864, 1.22);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xffb27a, 1.35);
-sun.position.set(8, 7.5, 46);
+const sun = new THREE.DirectionalLight(0xffb27a, 1.62);
+sun.position.set(-14, 5.2, 28);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(shotMode ? 256 : 1024, shotMode ? 256 : 1024);
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 80;
 sun.shadow.camera.left = -24;
@@ -51,30 +52,43 @@ scene.add(sun);
 scene.add(sun.target);
 sun.target.position.set(0, 0, 24);
 
+const groundFill = new THREE.HemisphereLight(0x8aa0c4, 0x8a7a68, 0.42);
+scene.add(groundFill);
+
 const bounceWarm = new THREE.PointLight(0xffc08a, 0.85, 22, 2);
 bounceWarm.position.set(0, 1.2, 18);
 scene.add(bounceWarm);
-for (const z of [6, 14, 22, 30, 38, 46]) {
-  const skyBounce = new THREE.PointLight(0x9aadd4, 0.55, 14, 2);
-  skyBounce.position.set(alleyX(z), 2.4, z);
-  scene.add(skyBounce);
-  const warmBounce = new THREE.PointLight(0xffb070, 0.35, 10, 2);
-  warmBounce.position.set(alleyX(z), 0.6, z);
-  scene.add(warmBounce);
+if (!shotMode) {
+  for (const z of [6, 14, 22, 30, 38, 46]) {
+    const skyBounce = new THREE.PointLight(0x9aadd4, 0.55, 14, 2);
+    skyBounce.position.set(alleyX(z), 2.4, z);
+    scene.add(skyBounce);
+    const warmBounce = new THREE.PointLight(0xffb070, 0.55, 11, 2);
+    warmBounce.position.set(alleyX(z), 0.55, z);
+    scene.add(warmBounce);
+    const roadBounce = new THREE.PointLight(0xc8b8a4, 0.7, 9, 2);
+    roadBounce.position.set(alleyX(z), 0.35, z);
+    scene.add(roadBounce);
+  }
 }
 
-const fillCool = new THREE.DirectionalLight(0x7f93c8, 0.28);
+const fillCool = new THREE.DirectionalLight(0x7f93c8, 0.22);
 fillCool.position.set(-10, 12, -6);
 scene.add(fillCool);
 
-const skyFill = new THREE.DirectionalLight(0xb7c6ea, 0.88);
+const skyFill = new THREE.DirectionalLight(0xb7c6ea, 0.72);
 skyFill.position.set(2, 18, 20);
 scene.add(skyFill);
 
-const tex = createAllTextures();
+const roadFill = new THREE.DirectionalLight(0xe0d0bc, 1.12);
+roadFill.position.set(0, 14, 8);
+scene.add(roadFill);
+
+if (shotMode) window.__FAST = true;
+const tex = createAllTextures(!!shotMode);
 const world = buildWorld(scene, tex);
 
-const reflectRT = new THREE.WebGLRenderTarget(1024, 1024, {
+const reflectRT = new THREE.WebGLRenderTarget(shotMode ? 512 : 768, shotMode ? 512 : 768, {
   type: THREE.HalfFloatType,
   samples: 0,
 });
@@ -84,9 +98,13 @@ const wetOverlayMat = new THREE.ShaderMaterial({
   depthWrite: false,
   uniforms: {
     tReflect: { value: reflectRT.texture },
-    tWet: { value: tex.asphalt.wetMap },
-    uOpacity: { value: 0.4 },
+    uOpacity: { value: 0.9 },
     uReflectMatrix: { value: new THREE.Matrix4() },
+    uP0: { value: new THREE.Vector2() },
+    uP1: { value: new THREE.Vector2() },
+    uP2: { value: new THREE.Vector2() },
+    uP3: { value: new THREE.Vector2() },
+    uP4: { value: new THREE.Vector2() },
   },
   vertexShader: `
     uniform mat4 uReflectMatrix;
@@ -105,22 +123,58 @@ const wetOverlayMat = new THREE.ShaderMaterial({
   `,
   fragmentShader: `
     uniform sampler2D tReflect;
-    uniform sampler2D tWet;
     uniform float uOpacity;
+    uniform vec2 uP0;
+    uniform vec2 uP1;
+    uniform vec2 uP2;
+    uniform vec2 uP3;
+    uniform vec2 uP4;
     varying vec2 vUv;
     varying vec3 vWorld;
     varying vec3 vNormal;
     varying vec4 vReflectUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+    float noise(vec2 p){
+      vec2 i = floor(p); vec2 f = fract(p);
+      f = f*f*(3.0-2.0*f);
+      return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), f.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), f.x), f.y);
+    }
+    float fbm(vec2 p){
+      float v=0.0; float a=0.5;
+      for(int i=0;i<3;i++){ v+=a*noise(p); p = p*2.07 + vec2(1.7,9.2); a*=0.5; }
+      return v;
+    }
     void main() {
       vec3 V = normalize(cameraPosition - vWorld);
-      float fres = pow(1.0 - max(dot(normalize(vNormal), V), 0.0), 2.4);
-      float wet = texture2D(tWet, vUv).r;
+      float fres = pow(1.0 - max(dot(normalize(vNormal), V), 0.0), 2.2);
+      float n1 = fbm(vWorld.xz * 0.31 + 1.4);
+      float n2 = fbm(vWorld.xz * 0.86 + 4.8);
+      float n3 = fbm(vWorld.xz * 2.15 + 9.1);
+      float wet = smoothstep(0.46, 0.72, n1 * 0.55 + n2 * 0.3 + n3 * 0.15);
+      float pool = 0.0;
+      vec2 d0 = vWorld.xz - uP0;
+      vec2 d1 = vWorld.xz - uP1;
+      vec2 d2 = vWorld.xz - uP2;
+      vec2 d3 = vWorld.xz - uP3;
+      vec2 d4 = vWorld.xz - uP4;
+      pool = max(pool, 1.0 - smoothstep(0.35, 1.25, length(d0 * vec2(1.05, 0.7)) + (fbm(vWorld.xz * 1.6 + uP0.yx) - 0.5) * 0.85));
+      pool = max(pool, 1.0 - smoothstep(0.35, 1.25, length(d1 * vec2(0.9, 0.8)) + (fbm(vWorld.xz * 1.8 + uP1.yx) - 0.5) * 0.9));
+      pool = max(pool, 1.0 - smoothstep(0.35, 1.25, length(d2 * vec2(1.15, 0.65)) + (fbm(vWorld.xz * 1.5 + uP2.yx) - 0.5) * 0.8));
+      pool = max(pool, 1.0 - smoothstep(0.35, 1.25, length(d3 * vec2(0.85, 0.95)) + (fbm(vWorld.xz * 1.9 + uP3.yx) - 0.5) * 0.85));
+      pool = max(pool, 1.0 - smoothstep(0.35, 1.25, length(d4 * vec2(1.0, 0.75)) + (fbm(vWorld.xz * 1.4 + uP4.yx) - 0.5) * 0.9));
+      wet = max(wet * 0.55, pool);
       vec2 ruv = vReflectUv.xy / max(vReflectUv.w, 0.0001);
       vec3 refl = texture2D(tReflect, ruv).rgb;
-      float a = clamp((0.16 + wet * 0.7) * (0.22 + fres * 0.9) * uOpacity, 0.0, 0.78);
+      float a = clamp(wet * (0.78 + fres * 0.28) * uOpacity, 0.0, 0.92);
       gl_FragColor = vec4(refl, a);
     }
   `,
+});
+world.puddles.forEach((puddle, i) => {
+  const key = `uP${i}`;
+  if (wetOverlayMat.uniforms[key]) {
+    wetOverlayMat.uniforms[key].value.set(puddle.position.x, puddle.position.z);
+  }
 });
 const wetOverlay = world.asphalt.clone();
 wetOverlay.material = wetOverlayMat;
@@ -143,8 +197,8 @@ const quadMat = new THREE.ShaderMaterial({
     tBloom: { value: null },
     uExposure: { value: 1 },
     uTime: { value: 0 },
-    uGrain: { value: 0.045 },
-    uDistort: { value: 0.08 },
+    uGrain: { value: 0.07 },
+    uDistort: { value: 0.035 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -173,7 +227,7 @@ const quadMat = new THREE.ShaderMaterial({
       uv = uv * 0.5 + 0.5;
       vec3 col = texture2D(tColor, uv).rgb;
       vec3 bloom = texture2D(tBloom, uv).rgb;
-      col += bloom * 0.55;
+      col += bloom * 0.22;
       col *= uExposure;
       col = aces(col);
       col = pow(max(col, vec3(0.0)), vec3(1.0/2.2));
@@ -188,7 +242,7 @@ const quadMat = new THREE.ShaderMaterial({
 quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat));
 
 const brightMat = new THREE.ShaderMaterial({
-  uniforms: { tColor: { value: null }, uThresh: { value: 1.25 } },
+  uniforms: { tColor: { value: null }, uThresh: { value: 2.15 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }`,
   fragmentShader: `
     uniform sampler2D tColor; uniform float uThresh; varying vec2 vUv;
@@ -225,15 +279,15 @@ let yaw = 0;
 let pitch = 0;
 let locked = false;
 let bobT = 0;
-let exposure = 1.25;
+let exposure = 1.45;
 const player = { x: alleyX(1.6), z: 1.6, speed: 0 };
 
 const SHOTS = {
-  entrance: { x: alleyX(2.2), y: EYE_HEIGHT, z: 2.2, yaw: 0.02, pitch: -0.04 },
-  mid: { x: alleyX(22), y: EYE_HEIGHT, z: 22, yaw: 0.08, pitch: -0.02 },
-  puddle: { x: alleyX(15.8), y: 1.22, z: 14.15, yaw: 0.0, pitch: -0.58 },
-  sky: { x: alleyX(18), y: EYE_HEIGHT, z: 18, yaw: 0.1, pitch: 0.82 },
-  car: { x: alleyX(40.5), y: EYE_HEIGHT, z: 40.5, yaw: 0.05, pitch: -0.03 },
+  entrance: { x: alleyX(2.2), y: EYE_HEIGHT, z: 2.2, yaw: 0.02, pitch: 0.04 },
+  mid: { x: alleyX(22), y: EYE_HEIGHT, z: 22, yaw: 0.04, pitch: -0.01 },
+  puddle: { x: alleyX(15.2), y: 1.05, z: 14.35, yaw: 0.03, pitch: -0.62 },
+  sky: { x: alleyX(18), y: EYE_HEIGHT, z: 18, yaw: 0.08, pitch: 0.68 },
+  car: { x: alleyX(45.1) - 0.18, y: EYE_HEIGHT, z: 45.1, yaw: -0.04, pitch: -0.04 },
 };
 
 function applyShot(name) {
@@ -278,8 +332,6 @@ document.addEventListener("mousemove", (e) => {
   pitch = Math.max(-1.35, Math.min(1.35, pitch));
 });
 
-const params = new URLSearchParams(location.search);
-const shotMode = params.get("shot");
 if (shotMode) {
   overlay.classList.add("hidden");
   applyShot(shotMode);
@@ -287,7 +339,7 @@ if (shotMode) {
 
 function updatePlayer(dt) {
   if (shotMode) {
-    applyShot(shotMode);
+    applyShot(activeShot || shotMode);
     return;
   }
   const f = alleyFrame(player.z);
@@ -322,7 +374,7 @@ function updatePlayer(dt) {
     player.x = fr.x + fr.nx * clamped;
     player.z = fr.z + fr.nz * clamped;
   }
-  const bob = moving ? Math.sin(bobT) * 0.035 : Math.sin(bobT) * 0.008;
+  const bob = moving ? Math.sin(bobT) * 0.042 : Math.sin(bobT) * 0.01;
   camera.position.set(player.x, EYE_HEIGHT + bob, player.z);
   camera.rotation.order = "YXZ";
   camera.rotation.y = yaw + Math.PI;
@@ -336,8 +388,35 @@ const _reflNormal = new THREE.Vector3(0, 1, 0);
 const _reflView = new THREE.Vector3();
 const _textureMatrix = new THREE.Matrix4();
 
+function setPuddlesVisible(on) {
+  let nearest = null;
+  let nearestD = Infinity;
+  if (activeShot && SHOTS[activeShot]) {
+    const shot = SHOTS[activeShot];
+    for (const puddle of world.puddles) {
+      const d = Math.hypot(puddle.position.x - shot.x, puddle.position.z - shot.z);
+      if (d < nearestD) {
+        nearestD = d;
+        nearest = puddle;
+      }
+    }
+  }
+  for (const puddle of world.puddles) {
+    if (!on) {
+      puddle.visible = false;
+      continue;
+    }
+    if (shotMode) {
+      puddle.visible = activeShot === "puddle" && puddle === nearest;
+      continue;
+    }
+    puddle.visible = true;
+  }
+}
+
 function updateReflection() {
   wetOverlay.visible = false;
+  setPuddlesVisible(false);
   world.asphalt.visible = true;
   camera.updateMatrixWorld();
 
@@ -370,6 +449,7 @@ function updateReflection() {
   renderer.render(scene, reflectCam);
   renderer.setRenderTarget(null);
   wetOverlay.visible = true;
+  setPuddlesVisible(true);
 }
 
 function renderBloom() {
@@ -404,7 +484,7 @@ const lumaBuf = new Uint8Array(32 * 32 * 4);
 let lumaTick = 0;
 function updateExposure() {
   lumaTick++;
-  if (lumaTick % 20 !== 0) return;
+  if (lumaTick % 4 !== 0) return;
   renderer.setRenderTarget(lumaRT);
   quadMat.uniforms.tColor.value = hdrRT.texture;
   quadMat.uniforms.tBloom.value = bloomRT.texture;
@@ -416,17 +496,19 @@ function updateExposure() {
     sum += (0.2126 * lumaBuf[i] + 0.7152 * lumaBuf[i + 1] + 0.0722 * lumaBuf[i + 2]) / 255;
   }
   const avg = sum / (32 * 32);
-  const target = THREE.MathUtils.clamp(0.42 / Math.max(0.08, avg), 1.12, 1.85);
+  const target = THREE.MathUtils.clamp(0.46 / Math.max(0.08, avg), 1.12, 1.52);
   exposure += (target - exposure) * 0.18;
 }
 
 async function setupIBL() {
-  const cubeRT = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+  const cubeRT = new THREE.WebGLCubeRenderTarget(shotMode ? 64 : 256, { type: THREE.HalfFloatType });
   const cubeCam = new THREE.CubeCamera(0.1, 200, cubeRT);
   cubeCam.position.set(alleyX(20), 1.6, 20);
   wetOverlay.visible = false;
+  setPuddlesVisible(false);
   cubeCam.update(renderer, scene);
   wetOverlay.visible = true;
+  setPuddlesVisible(true);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = pmrem.fromCubemap(cubeRT.texture);
   scene.environment = env.texture;
@@ -442,41 +524,70 @@ async function setupIBL() {
 }
 
 let last = performance.now();
+let paused = false;
+let reflectedOnce = false;
 function frame(now) {
+  if (paused) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   sky.uniforms.uTime.value = now * 0.001;
   updatePlayer(dt);
-  updateReflection();
+  if (!shotMode || !reflectedOnce) {
+    const t0 = performance.now();
+    updateReflection();
+    reflectedOnce = true;
+    if (shotMode) console.log("reflect", Math.round(performance.now() - t0));
+  }
+  const t1 = performance.now();
   renderer.setRenderTarget(hdrRT);
   renderer.render(scene, camera);
   renderer.setRenderTarget(null);
+  if (shotMode) console.log("beauty", Math.round(performance.now() - t1));
   bloomPass();
-  updateExposure();
+  if (!shotMode) updateExposure();
   quadMat.uniforms.tColor.value = hdrRT.texture;
   quadMat.uniforms.tBloom.value = bloomRT.texture;
   quadMat.uniforms.uExposure.value = exposure * renderer.toneMappingExposure;
   quadMat.uniforms.uTime.value = now * 0.001;
   renderer.setRenderTarget(null);
   renderer.render(quadScene, quadCam);
+  if (shotMode) {
+    paused = true;
+    window.__FRAME_DONE = true;
+    return;
+  }
   requestAnimationFrame(frame);
 }
 
 window.__ALLEY_READY = false;
-window.__setShot = (name) => applyShot(name);
+window.__pause = () => {
+  paused = true;
+};
+window.__resume = () => {
+  paused = false;
+  reflectedOnce = false;
+  window.__FRAME_DONE = false;
+  last = performance.now();
+  requestAnimationFrame(frame);
+};
+window.__setShot = (name) => {
+  activeShot = name;
+  applyShot(name);
+};
 window.__SHOTS = Object.keys(SHOTS);
 window.__walk = (dx, dz) => {
   player.x += dx;
   player.z += dz;
   camera.position.set(player.x, EYE_HEIGHT, player.z);
 };
+window.__tick = (dt) => updatePlayer(dt);
 window.__pose = () => ({ x: player.x, y: camera.position.y, z: player.z, yaw, pitch });
 
 setupIBL().then(() => {
   loading.classList.add("done");
   window.__ALLEY_READY = true;
   last = performance.now();
-  requestAnimationFrame(frame);
+  if (!shotMode) requestAnimationFrame(frame);
 });
 
 window.addEventListener("load", () => {
