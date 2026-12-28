@@ -1,0 +1,13 @@
+{
+  "name": "rain-alley",
+  "version": "1.0.0",
+  "description": "Photoreal first-person walk through a rain-soaked Japanese residential alley at magic hour.",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080 --bind 127.0.0.1",
+    "serve": "python3 -m http.server 8080 --bind 127.0.0.1"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  }
+}
