@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>雨上がりの路地 — Magic Hour Walk</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./css/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="loading">路地を用意しています…</div>
+    <div id="overlay">
+      <div id="hint">
+        <strong>クリックして見回す / Click to look</strong>
+        <span>WASD で歩く · Shift で少し速く · マウスで視点</span>
+        <span>Walk with WASD · Look with the mouse</span>
+      </div>
+    </div>
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
